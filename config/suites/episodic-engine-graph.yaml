@@ -1,0 +1,69 @@
+id: episodic-engine-graph
+description: Exercise graph creation and Markdown ingestion through Episodic Engine MCP.
+
+scenarios:
+  - id: discover_graph_tools
+    description: Episodic Engine exposes graph creation
+    calls:
+      default:
+        tool: __list_tools__
+        arguments: {}
+    check:
+      name: contains_text
+      args:
+        text: create_graph
+
+  - id: create_graph
+    description: Create the test graph under the configured isolated home
+    calls:
+      default:
+        tool: create_graph
+        arguments:
+          name: episodic-sonar-ci
+    check:
+      name: json_path_equals
+      args:
+        path: name
+        value: episodic-sonar-ci
+
+  - id: find_created_graph
+    description: The new graph is registered
+    calls:
+      default:
+        tool: list_graphs
+        arguments: {}
+    check:
+      name: json_path_equals
+      args:
+        path: graphs.0.name
+        value: episodic-sonar-ci
+
+  - id: ingest_markdown
+    description: Ingest the committed fixture as a document and chunk
+    calls:
+      default:
+        tool: ingest_node
+        arguments:
+          name: episodic-sonar-ci
+          source: ../mcp-sonar/tests/fixtures/episodic-engine.md
+    check:
+      name: json_path_equals
+      args:
+        path: label
+        value: Episodic Graph Creation Fixture
+
+  - id: inspect_ingested_chunk
+    description: Follow the generated document id and find its heading chunk
+    calls:
+      default:
+        tool: neighbors
+        arguments:
+          name: episodic-sonar-ci
+          node:
+            $ref: ingest_markdown.id
+          edge_type: contains
+    check:
+      name: json_path_equals
+      args:
+        path: neighbors.0.label
+        value: Episodic Graph Creation Fixture

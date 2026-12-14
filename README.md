@@ -104,6 +104,25 @@ Example (`config/suites/everything-smoke.yaml`) targets the official [server-eve
 uv run sonar list-suites --config config/targets.yaml
 ```
 
+### Test Episodic Engine graph creation
+
+With the `episodic-engine` and `mcp-sonar` checkouts as sibling directories, install both projects independently and run the checked-in graph suite:
+
+```bash
+cd ../episodic-engine && uv sync --locked --extra dev
+cd ../mcp-sonar && uv sync --locked --group dev
+
+TMP_HOME=$(mktemp -d)
+HOME="$TMP_HOME" uv run sonar run \
+  --config config/targets.episodic.example.yaml \
+  --target episodic-engine \
+  --suite episodic-engine-graph \
+  --warmup 0 --iterations 1 \
+  --out /tmp/episodic-engine-graph-report.json --format json
+```
+
+The target starts Episodic Engine over stdio. The suite creates a graph, confirms it is registered, ingests `tests/fixtures/episodic-engine.md`, then follows the returned document ID to verify its heading chunk. `TMP_HOME` keeps the registry and graph isolated; use a fresh temporary home for each run. No LLM credentials or external MCP service are needed.
+
 ### Writing a YAML suite
 
 ```yaml
@@ -120,7 +139,17 @@ scenarios:
     skip_for_bindings: []         # optional
 ```
 
-Checks: `not_error`, `expect_error`, `list_tools_nonempty`, `contains_text`, `json_path_exists`.
+Checks: `not_error`, `expect_error`, `list_tools_nonempty`, `contains_text`, `json_path_exists`, `json_path_equals`, `json_path_contains`.
+
+JSON checks accept either a structured MCP result or JSON text. Dotted paths support object keys and numeric array indexes. For multi-step workflows, call arguments can reference JSON values from earlier scenarios:
+
+```yaml
+arguments:
+  node:
+    $ref: ingest_markdown.id
+```
+
+References use `scenario_id.json.path`; forward/unknown scenario references are rejected, and missing output paths fail the dependent scenario.
 
 ## CLI
 

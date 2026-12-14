@@ -9,8 +9,9 @@ from mcp_sonar.core.types import (
     CompareScenarioRow,
     ScenarioRunResult,
     SingleTargetReport,
+    ToolOutcome,
 )
-from mcp_sonar.suite.base import ResolvedStep, resolve_step
+from mcp_sonar.suite.base import ResolvedStep, resolve_output_references, resolve_step
 from mcp_sonar.core.load_test import run_parallel_load
 from mcp_sonar.suite.agentic_eval_flow import AGENTIC_MCPCHECKER_TOOL
 from mcp_sonar.suite.load_context import (
@@ -259,6 +260,7 @@ async def run_scenario_on_target(
     iterations: int,
     skip_functional: bool,
     include_all_responses: bool = False,
+    prior_outcomes: dict[str, ToolOutcome] | None = None,
 ) -> ScenarioRunResult:
     step = next((s for s in suite.steps() if s.id == step_id), None)
     if step is None:
@@ -290,10 +292,22 @@ async def run_scenario_on_target(
     successes = 0
     last_outcome = None
 
+    resolution_error: ValueError | None = None
+    try:
+        resolved.arguments = resolve_output_references(
+            resolved.arguments,
+            prior_outcomes or {},
+        )
+    except ValueError as exc:
+        resolution_error = exc
+
     total_runs = warmup + iterations
     for index in range(total_runs):
         start = time.perf_counter()
-        outcome = await _invoke_resolved(target, resolved)
+        if resolution_error is None:
+            outcome = await _invoke_resolved(target, resolved)
+        else:
+            outcome = outcome_from_exception(resolved.tool_name, {}, resolution_error)
         elapsed = time.perf_counter() - start
         if index >= warmup:
             durations.append(elapsed)
@@ -305,6 +319,9 @@ async def run_scenario_on_target(
     functional_message = "skipped (perf only)"
     if not skip_functional and last_outcome is not None:
         functional_pass, functional_message = step.check(last_outcome)
+
+    if prior_outcomes is not None and last_outcome is not None:
+        prior_outcomes[step_id] = last_outcome
 
     measured = iterations
     return ScenarioRunResult(
@@ -342,6 +359,7 @@ async def run_suite_on_target(
         warmup=warmup,
         iterations=iterations,
     )
+    outcomes: dict[str, ToolOutcome] = {}
     for step in suite.steps():
         result = await run_scenario_on_target(
             target,
@@ -351,6 +369,7 @@ async def run_suite_on_target(
             iterations=iterations,
             skip_functional=skip_functional,
             include_all_responses=include_all_responses,
+            prior_outcomes=outcomes,
         )
         report.scenarios.append(result)
     return report
@@ -382,6 +401,8 @@ async def compare_targets(
         warmup=warmup,
         iterations=iterations,
     )
+    left_outcomes: dict[str, ToolOutcome] = {}
+    right_outcomes: dict[str, ToolOutcome] = {}
     for step in suite.steps():
         left_result = await run_scenario_on_target(
             left,
@@ -391,6 +412,7 @@ async def compare_targets(
             iterations=iterations,
             skip_functional=skip_functional,
             include_all_responses=include_all_responses,
+            prior_outcomes=left_outcomes,
         )
         right_result = await run_scenario_on_target(
             right,
@@ -400,6 +422,7 @@ async def compare_targets(
             iterations=iterations,
             skip_functional=skip_functional,
             include_all_responses=include_all_responses,
+            prior_outcomes=right_outcomes,
         )
         report.rows.append(CompareScenarioRow(scenario_id=step.id, left=left_result, right=right_result))
     return report

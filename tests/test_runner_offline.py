@@ -6,8 +6,10 @@ from typing import Any
 import pytest
 
 from mcp_sonar.core.runner import run_scenario_on_target
+from mcp_sonar.core.runner import run_suite_on_target
 from mcp_sonar.core.types import ToolOutcome
 from mcp_sonar.suite.registry import get_suite
+from mcp_sonar.suite.yaml_suite import suite_from_yaml
 from mcp_sonar.transport import TransportInfo
 
 
@@ -39,6 +41,31 @@ class _FakeTarget:
             name,
             ToolOutcome(tool_name=name, arguments=arguments or {}, is_error=True, text="missing", payload_bytes=0),
         )
+
+
+def _output_reference_suite(tmp_path):
+    suite_path = tmp_path / "references.yaml"
+    suite_path.write_text(
+        """\
+id: references
+scenarios:
+  - id: discover
+    calls:
+      default:
+        tool: list_nodes
+        arguments: {}
+  - id: link
+    calls:
+      default:
+        tool: link
+        arguments:
+          source:
+            $ref: discover.nodes.0.id
+          target: node-456
+""",
+        encoding="utf-8",
+    )
+    return suite_from_yaml(suite_path)
 
 
 @pytest.mark.asyncio
@@ -123,3 +150,88 @@ async def test_iterations_must_be_positive() -> None:
             iterations=0,
             skip_functional=False,
         )
+
+
+@pytest.mark.asyncio
+async def test_suite_resolves_prior_json_output_in_later_tool_arguments(tmp_path) -> None:
+    class _RecordingTarget(_FakeTarget):
+        def __init__(self) -> None:
+            super().__init__(
+                name="fake",
+                binding="default",
+                transport=TransportInfo(kind="stdio", endpoint="fake-cmd"),
+                _responses={},
+            )
+            self.calls: list[tuple[str, dict[str, Any]]] = []
+
+        async def call_tool(
+            self,
+            name: str,
+            arguments: dict[str, Any] | None = None,
+        ) -> ToolOutcome:
+            args = arguments or {}
+            self.calls.append((name, args))
+            if name == "list_nodes":
+                return ToolOutcome(name, args, False, '{"nodes":[{"id":"node-123"}]}', 33)
+            return ToolOutcome(name, args, False, "{}", 2)
+
+    target = _RecordingTarget()
+    report = await run_suite_on_target(
+        target,
+        _output_reference_suite(tmp_path),
+        warmup=0,
+        iterations=1,
+        skip_functional=False,
+    )
+
+    assert report.scenarios[1].functional_pass
+    assert target.calls[1] == ("link", {"source": "node-123", "target": "node-456"})
+
+
+@pytest.mark.asyncio
+async def test_failed_output_reference_marks_dependent_scenario_failed(tmp_path) -> None:
+    target = _FakeTarget.build(
+        {
+            "list_nodes": ToolOutcome("list_nodes", {}, True, "failed", 6),
+        }
+    )
+    report = await run_suite_on_target(
+        target,
+        _output_reference_suite(tmp_path),
+        warmup=0,
+        iterations=1,
+        skip_functional=False,
+    )
+
+    assert not report.scenarios[1].functional_pass
+    assert "referenced scenario failed: discover" in report.scenarios[1].functional_message
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        ('{"nodes":[]}', "referenced JSON path not found: discover.nodes.0.id"),
+        ("not json", "referenced scenario did not return JSON: discover"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_invalid_output_reference_fails_dependent_scenario(
+    tmp_path,
+    response: str,
+    message: str,
+) -> None:
+    target = _FakeTarget.build(
+        {
+            "list_nodes": ToolOutcome("list_nodes", {}, False, response, len(response)),
+        }
+    )
+    report = await run_suite_on_target(
+        target,
+        _output_reference_suite(tmp_path),
+        warmup=0,
+        iterations=1,
+        skip_functional=False,
+    )
+
+    assert not report.scenarios[1].functional_pass
+    assert message in report.scenarios[1].functional_message

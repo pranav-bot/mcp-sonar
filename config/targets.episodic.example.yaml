@@ -1,0 +1,12 @@
+targets:
+  episodic-engine:
+    label: Episodic Engine (local stdio)
+    binding: default
+    transport:
+      type: stdio
+      command: uv
+      args:
+        - run
+        - --locked
+        - episodic-mcp
+      cwd: ../episodic-engine
