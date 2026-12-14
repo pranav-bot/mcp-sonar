@@ -6,7 +6,7 @@ from typing import Any
 import yaml
 
 from mcp_sonar.checks import get_check
-from mcp_sonar.suite.base import ScenarioStep, Suite
+from mcp_sonar.suite.base import OutputReference, ScenarioStep, Suite
 
 
 def _call_factory(tool: str, arguments: dict[str, Any]) -> Any:
@@ -16,6 +16,22 @@ def _call_factory(tool: str, arguments: dict[str, Any]) -> Any:
         return tool, frozen_args
 
     return factory
+
+
+def _parse_argument_references(value: Any, earlier_steps: set[str]) -> Any:
+    if isinstance(value, dict):
+        if "$ref" in value:
+            reference = value.get("$ref")
+            if set(value) != {"$ref"} or not isinstance(reference, str) or "." not in reference:
+                raise ValueError("$ref must be a single 'scenario_id.json.path' string")
+            scenario_id, path = reference.split(".", 1)
+            if not scenario_id or not path or scenario_id not in earlier_steps:
+                raise ValueError(f"$ref must reference an earlier scenario: {reference}")
+            return OutputReference(scenario_id, path)
+        return {key: _parse_argument_references(item, earlier_steps) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_parse_argument_references(item, earlier_steps) for item in value]
+    return value
 
 
 def _build_check(spec: Any) -> Any:
@@ -73,6 +89,7 @@ def suite_from_yaml(path: Path) -> YamlSuite:
         raise ValueError(f"Suite {suite_id} must have a 'scenarios' list")
 
     steps: list[ScenarioStep] = []
+    earlier_steps: set[str] = set()
     for index, item in enumerate(scenarios):
         if not isinstance(item, dict):
             raise ValueError(f"Scenario {index} in {path} must be a mapping")
@@ -97,7 +114,10 @@ def suite_from_yaml(path: Path) -> YamlSuite:
             arguments = call.get("arguments") or {}
             if not isinstance(arguments, dict):
                 raise ValueError(f"Scenario {step_id} arguments must be a mapping")
-            bindings[str(binding_name)] = _call_factory(tool, arguments)
+            bindings[str(binding_name)] = _call_factory(
+                tool,
+                _parse_argument_references(arguments, earlier_steps),
+            )
 
         skip_for = item.get("skip_for_bindings") or []
         if not isinstance(skip_for, list):
@@ -112,5 +132,6 @@ def suite_from_yaml(path: Path) -> YamlSuite:
                 skip_for_bindings=frozenset(str(s) for s in skip_for),
             )
         )
+        earlier_steps.add(step_id)
 
     return YamlSuite(suite_id, description, steps)
