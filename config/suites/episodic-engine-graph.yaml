@@ -1,33 +1,128 @@
 id: episodic-engine-graph
-description: Exercise graph creation and Markdown ingestion through Episodic Engine MCP.
+description: Offline graph-creation contract for Episodic Engine's creation tool profile.
 
 scenarios:
-  - id: discover_graph_tools
-    description: Episodic Engine exposes graph creation
+  - id: creation_profile
+    description: Only graph creation and inspection tools are exposed
     calls:
       default:
-        tool: __list_tools__
+        tool: __list_tool_definitions__
         arguments: {}
     check:
-      name: contains_text
+      name: json_path_equals
       args:
-        text: create_graph
+        path: tools
+        value:
+          - create_context_graph
+          - create_graph
+          - ingest_file
+          - ingest_node
+          - link
+          - list_graphs
+          - list_nodes
+          - neighbors
 
-  - id: create_graph
-    description: Create the test graph under the configured isolated home
+  - id: context_graph_schema
+    description: Folder creation advertises all supported existence modes
+    calls:
+      default:
+        tool: __list_tool_definitions__
+        arguments: {}
+    check:
+      name: json_path_equals
+      args:
+        path: definitions.create_context_graph.inputSchema.properties.on_exists.enum
+        value: [error, refresh, overwrite]
+
+  - id: ingest_node_schema
+    description: Markdown ingestion advertises the locked edge types
+    calls:
+      default:
+        tool: __list_tool_definitions__
+        arguments: {}
+    check:
+      name: json_path_equals
+      args:
+        path: definitions.ingest_node.inputSchema.properties.edge_type.enum
+        value: [contains, imports, calls, references, describes]
+
+  - id: ingest_file_link_schema
+    description: File links require target and type and advertise valid edge types
+    calls:
+      default:
+        tool: __list_tool_definitions__
+        arguments: {}
+    check:
+      name: json_path_equals
+      args:
+        path: definitions.ingest_file.inputSchema.$defs.LinkSpec.required
+        value: [target, type]
+
+  - id: ingest_file_link_edge_types
+    description: File links advertise the locked edge types
+    calls:
+      default:
+        tool: __list_tool_definitions__
+        arguments: {}
+    check:
+      name: json_path_equals
+      args:
+        path: definitions.ingest_file.inputSchema.$defs.LinkSpec.properties.type.enum
+        value: [contains, imports, calls, references, describes]
+
+  - id: not_found_error
+    description: Missing graph errors are machine-readable
+    calls:
+      default:
+        tool: list_nodes
+        arguments:
+          name: missing-sonar-graph
+    check:
+      name: error_prefix
+      args:
+        prefix: NOT_FOUND
+
+  - id: path_escape_error
+    description: Graph names cannot escape the managed graphs directory
     calls:
       default:
         tool: create_graph
         arguments:
-          name: episodic-sonar-ci
+          name: ../../outside
+    check:
+      name: error_prefix
+      args:
+        prefix: PATH_ESCAPE
+
+  - id: create_empty_graph
+    description: Create an empty graph
+    calls:
+      default:
+        tool: create_graph
+        arguments:
+          name: episodic-sonar-empty
     check:
       name: json_path_equals
       args:
         path: name
-        value: episodic-sonar-ci
+        value: episodic-sonar-empty
 
-  - id: find_created_graph
-    description: The new graph is registered
+  - id: ingest_markdown
+    description: Ingest the Markdown fixture into the created graph
+    calls:
+      default:
+        tool: ingest_node
+        arguments:
+          name: episodic-sonar-empty
+          source: tests/fixtures/episodic-engine.md
+    check:
+      name: json_path_equals
+      args:
+        path: label
+        value: Episodic Graph Creation Fixture
+
+  - id: list_ingested_graph
+    description: The graph remains registered after Markdown ingestion
     calls:
       default:
         tool: list_graphs
@@ -36,34 +131,149 @@ scenarios:
       name: json_path_equals
       args:
         path: graphs.0.name
-        value: episodic-sonar-ci
+        value: episodic-sonar-empty
 
-  - id: ingest_markdown
-    description: Ingest the committed fixture as a document and chunk
+  - id: duplicate_graph_error
+    description: Duplicate graph names fail without overwriting
     calls:
       default:
-        tool: ingest_node
+        tool: create_graph
         arguments:
-          name: episodic-sonar-ci
-          source: ../mcp-sonar/tests/fixtures/episodic-engine.md
+          name: episodic-sonar-empty
+    check:
+      name: error_prefix
+      args:
+        prefix: ALREADY_EXISTS
+
+  - id: invalid_limit_error
+    description: Invalid node-list limits return a validation code
+    calls:
+      default:
+        tool: list_nodes
+        arguments:
+          name: episodic-sonar-empty
+          limit: 9999
+    check:
+      name: error_prefix
+      args:
+        prefix: VALIDATION_ERROR
+
+  - id: create_context_graph
+    description: Build a compact folder graph from Python and Markdown
+    calls:
+      default:
+        tool: create_context_graph
+        arguments:
+          name: episodic-sonar-folder
+          folder: tests/fixtures/episodic-folder
+    check:
+      name: json_path_exists
+      args:
+        path: top_level_nodes
+
+  - id: duplicate_context_graph_error
+    description: The default folder graph policy rejects duplicate creation
+    calls:
+      default:
+        tool: create_context_graph
+        arguments:
+          name: episodic-sonar-folder
+          folder: tests/fixtures/episodic-folder
+    check:
+      name: error_prefix
+      args:
+        prefix: ALREADY_EXISTS
+
+  - id: find_folder_symbol
+    description: Inspect generated nodes to find the test symbol
+    calls:
+      default:
+        tool: list_nodes
+        arguments:
+          name: episodic-sonar-folder
+          node_type: symbol
+          query: verify_token
     check:
       name: json_path_equals
       args:
-        path: label
-        value: Episodic Graph Creation Fixture
+        path: nodes.0.label
+        value: verify_token
 
-  - id: inspect_ingested_chunk
-    description: Follow the generated document id and find its heading chunk
+  - id: ingest_file_with_link
+    description: Store harness-authored context and link it to a generated symbol
+    calls:
+      default:
+        tool: ingest_file
+        arguments:
+          name: episodic-sonar-folder
+          source: tests/fixtures/episodic-folder/service.py
+          markdown: |
+            # Sonar Ingested Context
+
+            This context must survive a folder refresh.
+          links:
+            - target:
+                $ref: find_folder_symbol.nodes.0.id
+              type: references
+    check:
+      name: json_path_exists
+      args:
+        path: document_id
+
+  - id: refresh_context_graph
+    description: Refresh folder-owned nodes without discarding ingested context
+    calls:
+      default:
+        tool: create_context_graph
+        arguments:
+          name: episodic-sonar-folder
+          folder: tests/fixtures/episodic-folder
+          on_exists: refresh
+    check:
+      name: json_path_exists
+      args:
+        path: node_count
+
+  - id: verify_context_survived_refresh
+    description: The ingested context chunk remains after refresh
+    calls:
+      default:
+        tool: list_nodes
+        arguments:
+          name: episodic-sonar-folder
+          node_type: chunk
+          query: Sonar Ingested Context
+    check:
+      name: json_path_equals
+      args:
+        path: nodes.0.label
+        value: Sonar Ingested Context
+
+  - id: verify_generated_link
+    description: The ingested context still links to the generated symbol
     calls:
       default:
         tool: neighbors
         arguments:
-          name: episodic-sonar-ci
+          name: episodic-sonar-folder
           node:
-            $ref: ingest_markdown.id
-          edge_type: contains
+            $ref: ingest_file_with_link.document_id
+          edge_type: references
     check:
       name: json_path_equals
       args:
         path: neighbors.0.label
-        value: Episodic Graph Creation Fixture
+        value: verify_token
+
+  - id: parse_error
+    description: Invalid Python source returns a parse error code
+    calls:
+      default:
+        tool: create_context_graph
+        arguments:
+          name: episodic-sonar-invalid
+          folder: tests/fixtures/episodic-invalid
+    check:
+      name: error_prefix
+      args:
+        prefix: PARSE_ERROR

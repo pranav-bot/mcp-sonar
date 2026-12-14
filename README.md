@@ -106,14 +106,13 @@ uv run sonar list-suites --config config/targets.yaml
 
 ### Test Episodic Engine graph creation
 
-With the `episodic-engine` and `mcp-sonar` checkouts as sibling directories, install both projects independently and run the checked-in graph suite:
+With the `episodic-engine` and `mcp-sonar` checkouts as sibling directories, install both projects independently and run the checked-in graph suite. It starts Episodic's creation-only stdio server and checks its tool schemas, graph and Markdown ingestion, refresh preservation, generated-node links, neighbor traversal, and machine-readable error codes.
 
 ```bash
 cd ../episodic-engine && uv sync --locked --extra dev
 cd ../mcp-sonar && uv sync --locked --group dev
 
-TMP_HOME=$(mktemp -d)
-HOME="$TMP_HOME" uv run sonar run \
+HOME="$(mktemp -d)" uv run sonar run \
   --config config/targets.episodic.example.yaml \
   --target episodic-engine \
   --suite episodic-engine-graph \
@@ -121,7 +120,7 @@ HOME="$TMP_HOME" uv run sonar run \
   --out /tmp/episodic-engine-graph-report.json --format json
 ```
 
-The target starts Episodic Engine over stdio. The suite creates a graph, confirms it is registered, ingests `tests/fixtures/episodic-engine.md`, then follows the returned document ID to verify its heading chunk. `TMP_HOME` keeps the registry and graph isolated; use a fresh temporary home for each run. No LLM credentials or external MCP service are needed.
+The target starts `../episodic-engine/.venv/bin/episodic-mcp --tool-profile creation` over stdio. The temporary `HOME` keeps graph registry and files isolated. No LLM credentials, API keys, or external MCP service are needed.
 
 ### Writing a YAML suite
 
@@ -139,9 +138,9 @@ scenarios:
     skip_for_bindings: []         # optional
 ```
 
-Checks: `not_error`, `expect_error`, `list_tools_nonempty`, `contains_text`, `json_path_exists`, `json_path_equals`, `json_path_contains`.
+Checks: `not_error`, `expect_error`, `error_prefix`, `list_tools_nonempty`, `contains_text`, `json_path_exists`, `json_path_equals`, `json_path_contains`.
 
-JSON checks accept either a structured MCP result or JSON text. Dotted paths support object keys and numeric array indexes. For multi-step workflows, call arguments can reference JSON values from earlier scenarios:
+`__list_tool_definitions__` returns sorted tool names and definitions (including schemas) as JSON. JSON checks accept either a structured MCP result or JSON text. Dotted paths support object keys and numeric array indexes. For multi-step workflows, call arguments can reference JSON values from earlier scenarios:
 
 ```yaml
 arguments:

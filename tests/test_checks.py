@@ -4,6 +4,7 @@ import json
 
 from mcp_sonar.checks.builtin import (
     check_contains_text,
+    check_error_prefix,
     check_expect_error,
     check_json_path_contains,
     check_json_path_equals,
@@ -30,6 +31,23 @@ def test_expect_error_on_flag() -> None:
 def test_expect_error_ignores_success_text() -> None:
     outcome = ToolOutcome("t", {}, False, "syntax highlighting is enabled", 20)
     assert not check_expect_error(outcome)[0]
+
+
+def test_error_prefix_matches_mcp_wrapped_code() -> None:
+    outcome = ToolOutcome(
+        "t",
+        {},
+        True,
+        "Error calling tool create_graph: ALREADY_EXISTS: graph already exists",
+        64,
+    )
+    assert check_error_prefix(outcome, prefix="ALREADY_EXISTS")[0]
+    assert not check_error_prefix(outcome, prefix="NOT_FOUND")[0]
+
+
+def test_error_prefix_fails_for_successful_tool_outcome() -> None:
+    outcome = ToolOutcome("t", {}, False, "NOT_FOUND: not an error result", 25)
+    assert check_error_prefix(outcome, prefix="NOT_FOUND")[0] is False
 
 
 def test_json_path_uses_structured_payload() -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -12,6 +13,7 @@ from mcp_sonar.core.types import (
     ToolOutcome,
 )
 from mcp_sonar.suite.base import ResolvedStep, resolve_output_references, resolve_step
+from mcp_sonar.interactor.format import tool_definition_to_dict
 from mcp_sonar.core.load_test import run_parallel_load
 from mcp_sonar.suite.agentic_eval_flow import AGENTIC_MCPCHECKER_TOOL
 from mcp_sonar.suite.load_context import (
@@ -233,9 +235,29 @@ async def _invoke_resolved(target: ConnectedTarget, resolved: ResolvedStep) -> A
         return await _invoke_mcp_lens(target, "static")
     if resolved.tool_name == LENS_LLM_TOOL:
         return await _invoke_mcp_lens(target, "llm")
+    if resolved.tool_name == "__list_tool_definitions__":
+        try:
+            definitions = await target.list_tool_definitions()
+        except Exception as exc:  # noqa: BLE001 — record discovery failures in the report
+            return outcome_from_exception(resolved.tool_name, {}, exc)
+        tool_definitions = {
+            definition["name"]: definition
+            for definition in (tool_definition_to_dict(tool) for tool in definitions)
+        }
+        payload = {
+            "tools": sorted(tool_definitions),
+            "definitions": tool_definitions,
+        }
+        text = json.dumps(payload, indent=2)
+        return ToolOutcome(
+            tool_name=resolved.tool_name,
+            arguments={},
+            is_error=False,
+            text=text,
+            payload_bytes=len(text.encode("utf-8")),
+            structured=payload,
+        )
     if resolved.tool_name == "__list_tools__":
-        from mcp_sonar.core.types import ToolOutcome  # noqa: PLC0415
-
         try:
             names = await target.list_tools()
         except Exception as exc:  # noqa: BLE001 — same as call_tool: record the failure

@@ -26,14 +26,31 @@ def test_load_episodic_graph_creation_suite() -> None:
     suite = suite_from_yaml(path)
     assert suite.id == "episodic-engine-graph"
     assert [step.id for step in suite.steps()] == [
-        "discover_graph_tools",
-        "create_graph",
-        "find_created_graph",
+        "creation_profile",
+        "context_graph_schema",
+        "ingest_node_schema",
+        "ingest_file_link_schema",
+        "ingest_file_link_edge_types",
+        "not_found_error",
+        "path_escape_error",
+        "create_empty_graph",
         "ingest_markdown",
-        "inspect_ingested_chunk",
+        "list_ingested_graph",
+        "duplicate_graph_error",
+        "invalid_limit_error",
+        "create_context_graph",
+        "duplicate_context_graph_error",
+        "find_folder_symbol",
+        "ingest_file_with_link",
+        "refresh_context_graph",
+        "verify_context_survived_refresh",
+        "verify_generated_link",
+        "parse_error",
     ]
-    _tool, arguments = suite.steps()[-1].bindings["default"]()
-    assert arguments["node"] == OutputReference("ingest_markdown", "id")
+    _tool, arguments = suite.steps()[15].bindings["default"]()
+    assert arguments["links"][0]["target"] == OutputReference("find_folder_symbol", "nodes.0.id")
+    _tool, arguments = suite.steps()[18].bindings["default"]()
+    assert arguments["node"] == OutputReference("ingest_file_with_link", "document_id")
 
 
 def test_yaml_suite_parses_prior_scenario_output_reference(tmp_path: Path) -> None:
