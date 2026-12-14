@@ -18,6 +18,21 @@ def check_expect_error(outcome: ToolOutcome, **_kwargs: Any) -> tuple[bool, str]
     return False, "expected failure but call succeeded"
 
 
+def check_error_prefix(
+    outcome: ToolOutcome,
+    *,
+    prefix: str,
+    **_kwargs: Any,
+) -> tuple[bool, str]:
+    if not outcome.is_error:
+        return False, "expected tool error"
+    expected = prefix.rstrip(":") + ":"
+    message = (outcome.error_message or outcome.text).strip()
+    if message.startswith(expected) or f": {expected}" in message:
+        return True, f"error starts with {expected}"
+    return False, f"expected error prefix {expected!r}: {message[:200]}"
+
+
 def check_list_tools_nonempty(outcome: ToolOutcome, **_kwargs: Any) -> tuple[bool, str]:
     if outcome.is_error:
         return False, outcome.text[:200]
@@ -119,6 +134,7 @@ def check_json_path_contains(
 CHECKS: dict[str, Any] = {
     "not_error": check_not_error,
     "expect_error": check_expect_error,
+    "error_prefix": check_error_prefix,
     "list_tools_nonempty": check_list_tools_nonempty,
     "contains_text": check_contains_text,
     "json_path_exists": check_json_path_exists,

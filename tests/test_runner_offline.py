@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -113,6 +114,83 @@ async def test_list_tools_error_is_a_failed_sample() -> None:
     )
     assert not result.functional_pass
     assert "connection reset" in (result.functional_message or "")
+
+
+@pytest.mark.asyncio
+async def test_suite_can_assert_tool_definitions_and_schemas(tmp_path) -> None:
+    class _SchemaTarget(_FakeTarget):
+        async def list_tool_definitions(self) -> list[Any]:
+            return [
+                SimpleNamespace(
+                    name="create_graph",
+                    description="Create a graph",
+                    input_schema={
+                        "type": "object",
+                        "properties": {"name": {"type": "string"}},
+                    },
+                    output_schema=None,
+                )
+            ]
+
+    suite_path = tmp_path / "schema.yaml"
+    suite_path.write_text(
+        """\
+id: schema
+scenarios:
+  - id: definitions
+    calls:
+      default:
+        tool: __list_tool_definitions__
+        arguments: {}
+    check:
+      name: json_path_equals
+      args:
+        path: definitions.create_graph.inputSchema.properties.name.type
+        value: string
+""",
+        encoding="utf-8",
+    )
+    target = _SchemaTarget.build({})
+    report = await run_suite_on_target(
+        target,
+        suite_from_yaml(suite_path),
+        warmup=0,
+        iterations=1,
+        skip_functional=False,
+    )
+
+    assert report.scenarios[0].functional_pass
+
+
+@pytest.mark.asyncio
+async def test_tool_definition_discovery_failure_fails_scenario(tmp_path) -> None:
+    class _UnavailableSchemaTarget(_FakeTarget):
+        async def list_tool_definitions(self) -> list[Any]:
+            raise RuntimeError("connection reset")
+
+    suite_path = tmp_path / "schema.yaml"
+    suite_path.write_text(
+        """\
+id: schema
+scenarios:
+  - id: definitions
+    calls:
+      default:
+        tool: __list_tool_definitions__
+        arguments: {}
+""",
+        encoding="utf-8",
+    )
+    report = await run_suite_on_target(
+        _UnavailableSchemaTarget.build({}),
+        suite_from_yaml(suite_path),
+        warmup=0,
+        iterations=1,
+        skip_functional=False,
+    )
+
+    assert not report.scenarios[0].functional_pass
+    assert "connection reset" in (report.scenarios[0].functional_message or "")
 
 
 @pytest.mark.asyncio

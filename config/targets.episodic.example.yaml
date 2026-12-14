@@ -4,9 +4,7 @@ targets:
     binding: default
     transport:
       type: stdio
-      command: uv
+      command: ../episodic-engine/.venv/bin/episodic-mcp
       args:
-        - run
-        - --locked
-        - episodic-mcp
-      cwd: ../episodic-engine
+        - --tool-profile
+        - creation
