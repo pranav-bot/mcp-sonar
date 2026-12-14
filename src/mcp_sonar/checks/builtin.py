@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from mcp_sonar.core.types import ToolOutcome
+from mcp_sonar.json_text import json_path_value, parse_json_value
 
 
 def check_not_error(outcome: ToolOutcome, **_kwargs: Any) -> tuple[bool, str]:
@@ -65,29 +65,55 @@ def check_context_gate(outcome: ToolOutcome, **_kwargs: Any) -> tuple[bool, str]
 
 
 def check_json_path_exists(outcome: ToolOutcome, *, path: str, **_kwargs: Any) -> tuple[bool, str]:
-    data = _parse_json(outcome.text)
-    if data is None and isinstance(outcome.structured, (dict, list)):
-        data = outcome.structured
-    if data is None:
+    if outcome.is_error:
+        return False, outcome.error_message or outcome.text[:200] or "tool error"
+    parsed, data = parse_json_value(outcome.text, outcome.structured)
+    if not parsed:
         return False, "response is not JSON"
-    parts = path.split(".")
-    current: Any = data
-    for part in parts:
-        if isinstance(current, dict) and part in current:
-            current = current[part]
-        else:
-            return False, f"path missing: {path}"
-    return True, f"path ok: {path}"
+    exists, _value = json_path_value(data, path)
+    return (True, f"path ok: {path}") if exists else (False, f"path missing: {path}")
 
 
-def _parse_json(text: str) -> Any | None:
-    text = text.strip()
-    if not text:
-        return None
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        return None
+def check_json_path_equals(
+    outcome: ToolOutcome,
+    *,
+    path: str,
+    value: Any,
+    **_kwargs: Any,
+) -> tuple[bool, str]:
+    if outcome.is_error:
+        return False, outcome.error_message or outcome.text[:200] or "tool error"
+    parsed, data = parse_json_value(outcome.text, outcome.structured)
+    if not parsed:
+        return False, "response is not JSON"
+    exists, actual = json_path_value(data, path)
+    if not exists:
+        return False, f"path missing: {path}"
+    if actual != value:
+        return False, f"value at {path} was {actual!r}, expected {value!r}"
+    return True, f"value at {path} matched"
+
+
+def check_json_path_contains(
+    outcome: ToolOutcome,
+    *,
+    path: str,
+    value: Any,
+    **_kwargs: Any,
+) -> tuple[bool, str]:
+    if outcome.is_error:
+        return False, outcome.error_message or outcome.text[:200] or "tool error"
+    parsed, data = parse_json_value(outcome.text, outcome.structured)
+    if not parsed:
+        return False, "response is not JSON"
+    exists, values = json_path_value(data, path)
+    if not exists:
+        return False, f"path missing: {path}"
+    if not isinstance(values, list):
+        return False, f"path is not an array: {path}"
+    if value not in values:
+        return False, f"{value!r} not in array at {path}"
+    return True, f"value found in array at {path}"
 
 
 CHECKS: dict[str, Any] = {
@@ -96,6 +122,8 @@ CHECKS: dict[str, Any] = {
     "list_tools_nonempty": check_list_tools_nonempty,
     "contains_text": check_contains_text,
     "json_path_exists": check_json_path_exists,
+    "json_path_equals": check_json_path_equals,
+    "json_path_contains": check_json_path_contains,
 }
 
 
