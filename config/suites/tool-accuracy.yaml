@@ -37,10 +37,10 @@ scenarios:
         text: ping
 
   - id: add_numbers
-    description: add tool returns sum when available (server-everything)
+    description: get-sum tool returns sum when available (server-everything)
     calls:
       default:
-        tool: add
+        tool: get-sum
         arguments:
           a: 2
           b: 3
