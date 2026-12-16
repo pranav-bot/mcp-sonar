@@ -106,7 +106,7 @@ uv run sonar list-suites --config config/targets.yaml
 
 ### Test Episodic Engine graph creation
 
-With the `episodic-engine` and `mcp-sonar` checkouts as sibling directories, install both projects independently and run the checked-in graph suite. It starts Episodic's creation-only stdio server and checks its tool schemas, graph and Markdown ingestion, refresh preservation, generated-node links, neighbor traversal, and machine-readable error codes.
+With the `episodic-engine` and `mcp-sonar` checkouts as sibling directories, install both projects independently and run the checked-in graph suite. It starts Episodic's creation-only stdio server and checks its tool schemas, graph and Markdown ingestion, refresh preservation, links to initialized file nodes, neighbor traversal, and machine-readable error codes.
 
 ```bash
 cd ../episodic-engine && uv sync --locked --extra dev

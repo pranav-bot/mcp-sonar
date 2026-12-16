@@ -184,23 +184,22 @@ scenarios:
       args:
         prefix: ALREADY_EXISTS
 
-  - id: find_folder_symbol
-    description: Inspect generated nodes to find the test symbol
+  - id: find_folder_file
+    description: Inspect the initialized file inventory
     calls:
       default:
         tool: list_nodes
         arguments:
           name: episodic-sonar-folder
-          node_type: symbol
-          query: verify_token
+          node_type: file
+          query: service.py
     check:
-      name: json_path_equals
+      name: contains_text
       args:
-        path: nodes.0.label
-        value: verify_token
+        text: service.py
 
   - id: ingest_file_with_link
-    description: Store harness-authored context and link it to a generated symbol
+    description: Enrich the file inventory node with harness-authored context
     calls:
       default:
         tool: ingest_file
@@ -213,7 +212,7 @@ scenarios:
             This context must survive a folder refresh.
           links:
             - target:
-                $ref: find_folder_symbol.nodes.0.id
+                $ref: find_folder_file.nodes.0.id
               type: references
     check:
       name: json_path_exists
@@ -249,8 +248,8 @@ scenarios:
         path: nodes.0.label
         value: Sonar Ingested Context
 
-  - id: verify_generated_link
-    description: The ingested context still links to the generated symbol
+  - id: verify_file_link
+    description: The ingested context remains linked to its source file
     calls:
       default:
         tool: neighbors
@@ -260,20 +259,20 @@ scenarios:
             $ref: ingest_file_with_link.document_id
           edge_type: references
     check:
-      name: json_path_equals
+      name: contains_text
       args:
-        path: neighbors.0.label
-        value: verify_token
+        text: service.py
 
-  - id: parse_error
-    description: Invalid Python source returns a parse error code
+  - id: invalid_on_exists_error
+    description: Unknown folder existence modes return a validation error
     calls:
       default:
         tool: create_context_graph
         arguments:
-          name: episodic-sonar-invalid
-          folder: tests/fixtures/episodic-invalid
+          name: episodic-sonar-folder
+          folder: tests/fixtures/episodic-folder
+          on_exists: invalid
     check:
       name: error_prefix
       args:
-        prefix: PARSE_ERROR
+        prefix: VALIDATION_ERROR
