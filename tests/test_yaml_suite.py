@@ -40,15 +40,15 @@ def test_load_episodic_graph_creation_suite() -> None:
         "invalid_limit_error",
         "create_context_graph",
         "duplicate_context_graph_error",
-        "find_folder_symbol",
+        "find_folder_file",
         "ingest_file_with_link",
         "refresh_context_graph",
         "verify_context_survived_refresh",
-        "verify_generated_link",
-        "parse_error",
+        "verify_file_link",
+        "invalid_on_exists_error",
     ]
     _tool, arguments = suite.steps()[15].bindings["default"]()
-    assert arguments["links"][0]["target"] == OutputReference("find_folder_symbol", "nodes.0.id")
+    assert arguments["links"][0]["target"] == OutputReference("find_folder_file", "nodes.0.id")
     _tool, arguments = suite.steps()[18].bindings["default"]()
     assert arguments["node"] == OutputReference("ingest_file_with_link", "document_id")
 
